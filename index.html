@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScrumHome App</title>
+    <style>
+        :root {
+            --primary: #0052CC;
+            --success: #36B37E;
+            --warning: #FFAB00;
+            --danger: #DE350B;
+            --background: #F4F5F7;
+            --surface: #FFFFFF;
+            --text: #172B4D;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--background);
+            color: var(--text);
+            margin: 0;
+            padding: 16px;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        h1 { font-size: 1.5rem; color: var(--primary); margin: 0; }
+        .card {
+            background: var(--surface);
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 8px;
+        }
+        button.secondary { background-color: #6B778C; }
+        button.success { background-color: var(--success); }
+        button.danger { background-color: var(--danger); }
+        .task-item {
+            border-left: 4px solid var(--primary);
+            padding: 10px;
+            margin-bottom: 10px;
+            background: #FAFBFC;
+            border-radius: 4px;
+        }
+        .task-item.completed { border-left-color: var(--success); text-decoration: line-through; opacity: 0.7; }
+        .timer-display { font-size: 0.85rem; color: #5E6C84; margin-top: 4px; }
+        select, input { width: 100%; padding: 8px; margin-top: 6px; margin-bottom: 12px; border: 1px. solid #DFE1E6; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>🏠 ScrumHome App</h1>
+        <p id="current-date-label">Caricamento data...</p>
+    </header>
+
+    <!-- Sezione Sprint Attuale (Daily Scrum) -->
+    <div class="card" id="sprint-section">
+        <h2>Sprint Backlog Odierno</h2>
+        <div id="sprint-container"></div>
+        
+        <hr style="margin: 15px 0; border:0; border-top:1px solid #DFE1E6;">
+        
+        <h3>Aggiungi da Product Backlog</h3>
+        <select id="pb-select"></select>
+        <button onclick="addItemToSprint()">Aggiungi allo Sprint</button>
+    </div>
+
+    <!-- Sezione Gestione Incompleti (Regola Scrum) -->
+    <div class="card" id="backlog-review-card" style="display:none;">
+        <h2>Revisione Sprint Precedente</h2>
+        <p id="review-text"></p>
+        <button class="danger" onclick="resolveIncomplete(true)">Elimina (Obsoleto per il PM)</button>
+        <button class="success" onclick="resolveIncomplete(false)">Sposta a Domani</button>
+    </div>
+
+    <!-- Product Backlog Globale di consultazione -->
+    <div class="card">
+        <h3>Product Backlog Generale</h3>
+        <div id="global-pb-list" style="font-size: 0.9rem; max-height: 150px; overflow-y: auto;"></div>
+    </div>
+
+<script>
+    // --- DATABASE DEL PRODUCT BACKLOG ---
+    const productBacklog = {
+        "1": [ { id: "m1", title: "Cambiare il filtro Brita", note: "Manutenzione straordinaria mensile" },
+               { id: "m2", title: "Trattamento anticalcare bollitori", note: "Manutenzione straordinaria mensile" },
+               { id: "m3", title: "Trattamento anticalcare rubinetti", note: "Manutenzione straordinaria mensile" } ],
+        "Monday": [ { id: "w1", title: "Curare superfici piatte", note: "Sgomberare scrivania, tavolino salotto, comodini" },
+                    { id: "w2", title: "Aspirare pavimenti, letto e tatami", note: "Aspirazione generale" } ],
+        "Tuesday": [ { id: "w3", title: "Igiene Bagni (Grande + Piccolo)", note: "Lavaggio sanitari, lavandini, pavimenti, specchi" } ],
+        "Wednesday": [ { id: "w4", title: "Curare superfici piatte", note: "Sgomberare scrivania, tavolino salotto, comodini" },
+                       { id: "w5", title: "Aspirare pavimenti, letto e tatami", note: "Aspirazione generale" } ],
+        "Thursday": [ { id: "w6", title: "Curare la cucina", note: "Pulizia piano cottura, tavolo e rimozione briciole" } ],
+        "Friday": [ { id: "w7", title: "Curare superfici piatte", note: "Sgomberare scrivania, tavolini, comodini" },
+                    { id: "w8", title: "Aspirare pavimenti, letto e tatami", note: "Aspirazione generale" },
+                    { id: "w9", title: "Igiene Bagni (Secondo appuntamento)", note: "Secondo appuntamento settimanale bagni" } ],
+        "Saturday": [ { id: "w10", title: "Lavatrice (1° carico)", note: "Svuotare/caricare/stendere" },
+                      { id: "w11", title: "Curare tende e letto", note: "Cambio lenzuola, sbattere tende e cuscini" },
+                      { id: "w12", title: "Curare i balconi", note: "Spazzare / fissare asole" } ],
+        "Sunday": [ { id: "w13", title: "Lavatrice (2° carico)", note: "Svuotare/caricare/stendere" },
+                    { id: "w14", title: "Curare le finestre", note: "Pulire dentro e fuori" } ]
+    };
+
+    // --- STATO DELL'APPLICAZIONE (Salvato in LocalStorage) ---
+    let appState = JSON.parse(localStorage.getItem('scrumHomeState')) || {
+        activeSprintDate: "",
+        sprintItems: [],
+        pendingReviewItems: []
+    };
+
+    function saveState() {
+        localStorage.setItem('scrumHomeState', JSON.stringify(appState));
+    }
+
+    // --- INIZIALIZZAZIONE E GESTIONE DATA DEL TELEFONO ---
+    function initApp() {
+        const now = new Date();
+        const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        const currentDayName = dayNames[now.getDay()];
+        const currentDateString = now.toISOString().split('T')[0]; // YYYY-MM-DD
+        const isFirstDayOfMonth = now.getDate() === 1;
+
+        document.getElementById("current-date-label").innerText = `Data telefono: ${now.toLocaleDateString('it-IT', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })} (Ore 10:00 Sprint Check)`;
+
+        // Controllo cambio giorno/Sprint giornaliero
+        if (appState.activeSprintDate !== currentDateString) {
+            handleNewSprintDay(currentDayName, currentDateString, isFirstDayOfMonth);
+        }
+
+        renderUI();
+        populateGlobalPB();
+    }
+
+    function handleNewSprintDay(dayName, dateStr, isFirstOfMonth) {
+        // Se c'erano task non completati nello sprint precedente, attiva la regola Scrum del PM
+        if (appState.sprintItems.length > 0) {
+            const uncompleted = appState.sprintItems.filter(i => !i.finished);
+            if (uncompleted.length > 0) {
+                appState.pendingReviewItems = uncompleted;
+            }
+        }
+
+        // Genera il nuovo Sprint Backlog di oggi
+        let newItems = [];
+        if (productBacklog[dayName]) {
+            newItems = JSON.parse(JSON.stringify(productBacklog[dayName]));
+        }
+        // Se è il primo del mese, aggiunge i task straordinari
+        if (isFirstOfMonth) {
+            newItems = newItems.concat(JSON.parse(JSON.stringify(productBacklog["1"])));
+        }
+
+        // Inizializza proprietà di tracciamento per ogni task
+        appState.sprintItems = newItems.map(item => ({
+            ...item,
+            start: null,
+            finished: false,
+            elapsedSeconds: 0
+        }));
+
+        appState.activeSprintDate = dateStr;
+        saveState();
+    }
+
+    // --- INTERFACCIA UTENTE (RENDER) ---
+    function renderUI() {
+        const container = document.getElementById("sprint-container");
+        container.innerHTML = "";
+
+        if (appState.sprintItems.length === 0) {
+            container.innerHTML = "<p>Nessuna attività programmata per questo Sprint.</p>";
+        }
+
+        appState.sprintItems.forEach((item, index) => {
+            const div = document.createElement("div");
+            div.className = `task-item ${item.finished ? 'completed' : ''}`;
+            div.innerHTML = `
+                <strong>${item.title}</strong><br>
+                <small>${item.note}</small>
+                <div class="timer-display">Tempo impiegato: ${formatTime(item.elapsedSeconds)}</div>
+                <div style="margin-top: 8px;">
+                    ${!item.finished && !item.start ? `<button onclick="startTask(${index})">Start</button>` : ''}
+                    ${!item.finished && item.start ? `<button class="success" onclick="finishTask(${index})">Finished</button>` : ''}
+                </div>
+            `;
+            container.appendChild(div);
+        });
+
+        // Gestione Review Incompleti (Regola Scrum)
+        const reviewCard = document.getElementById("backlog-review-card");
+        if (appState.pendingReviewItems && appState.pendingReviewItems.length > 0) {
+            reviewCard.style.display = "block";
+            document.getElementById("review-text").innerText = `L'attività "${appState.pendingReviewItems[0].title}" non è stata completata. Il Product Manager l'ha dichiarata obsoleta?`;
+        } else {
+            reviewCard.style.display = "none";
+        }
+    }
+
+    // --- AZIONI SUI TASK (START / FINISHED) ---
+    function startTask(index) {
+        appState.sprintItems[index].start = Date.now();
+        saveState();
+        renderUI();
+    }
+
+    function finishTask(index) {
+        const item = appState.sprintItems[index];
+        if (item.start) {
+            const diff = Math.floor((Date.now() - item.start) / 1000);
+            item.elapsedSeconds += diff;
+            item.start = null;
+        }
+        item.finished = true;
+        saveState();
+        renderUI();
+    }
+
+    // --- GESTIONE CAMBIAMENTO SPRINT (AGGIUNTA ITEM EXTRA) ---
+    function populateGlobalPB() {
+        const select = document.getElementById("pb-select");
+        const globalList = document.getElementById("global-pb-list");
+        select.innerHTML = "";
+        globalList.innerHTML = "";
+
+        // Unisce tutti gli item del product backlog in un unico elenco univoco per la select
+        let allItems = [];
+        for (let key in productBacklog) {
+            allItems = allItems.concat(productBacklog[key]);
+        }
+
+        // Rimuovi duplicati per ID
+        const uniqueItems = Array.from(new Set(allItems.map(a => a.id)))
+            .map(id => allItems.find(a => a.id === id));
+
+        uniqueItems.forEach(item => {
+            // Popola select per aggiunta rapida
+            const opt = document.createElement("option");
+            opt.value = item.id;
+            opt.innerText = `${item.title} (${item.note})`;
+            select.appendChild(opt);
+
+            // Popola lista di consultazione visiva
+            globalList.innerHTML += `<div>• <strong>${item.title}</strong>: ${item.note}</div>`;
+        });
+    }
+
+    function addItemToSprint() {
+        const select = document.getElementById("pb-select");
+        const selectedId = select.value;
+        
+        let allItems = [];
+        for (let key in productBacklog) {
+            allItems = allItems.concat(productBacklog[key]);
+        }
+        const itemToAdd = allItems.find(i => i.id === selectedId);
+
+        if (itemToAdd) {
+            // Evita duplicati identici nello stesso giorno se desiderato, o permettilo liberamente come da regola Scrum
+            appState.sprintItems.push({
+                ...itemToAdd,
+                start: null,
+                finished: false,
+                elapsedSeconds: 0
+            });
+            saveState();
+            renderUI();
+            alert("Attività aggiunta con successo allo Sprint odierno!");
+        }
+    }
+
+    // --- GESTIONE REGOLA SCRUM: ITEM NON COMPLETATI ---
+    function resolveIncomplete(isObsolete) {
+        const itemToProcess = appState.pendingReviewItems.shift(); // Prende il primo in coda
+        
+        if (!isObsolete && itemToProcess) {
+            // Se non è obsoleto, spostalo nello sprint corrente del giorno dopo
+            appState.sprintItems.push({
+                ...itemToProcess,
+                start: null,
+                finished: false
+            });
+        }
+        saveState();
+        renderUI();
+    }
+
+    // Utility formattazione secondi
+    function formatTime(totalSeconds) {
+        const mins = Math.floor(totalSeconds / 60);
+        const secs = totalSeconds % 60;
+        return `${mins}m ${secs}s`;
+    }
+
+    // Avvio applicazione al caricamento della pagina
+    window.onload = initApp;
+</script>
+
+</body>
+</html>
